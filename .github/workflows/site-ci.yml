@@ -1,7 +1,7 @@
 name: Site CI
 on: [pull_request, push]
 jobs:
-  site:
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

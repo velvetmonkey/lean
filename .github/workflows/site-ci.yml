@@ -1,0 +1,37 @@
+name: Site CI
+on: [pull_request, push]
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse HTML and resolve local links
+        run: |
+          python3 - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          from urllib.parse import unquote, urlsplit
+          class Check(HTMLParser):
+              void = {'area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr'}
+              def __init__(self):
+                  super().__init__(convert_charrefs=True)
+                  self.stack, self.ids, self.links = [], set(), []
+              def handle_starttag(self, tag, attrs):
+                  values = dict(attrs)
+                  if tag not in self.void: self.stack.append(tag)
+                  if values.get('id'): self.ids.add(values['id'])
+                  self.links += [values[key] for key in ('href', 'src') if values.get(key)]
+              def handle_endtag(self, tag):
+                  assert self.stack and self.stack.pop() == tag, f'unbalanced </{tag}>'
+          root = Path('index.html'); html = root.read_text()
+          assert html.lower().lstrip().startswith('<!doctype html>')
+          check = Check(); check.feed(html); check.close()
+          assert not check.stack, f'unclosed tags: {check.stack}'
+          for link in check.links:
+              url = urlsplit(link)
+              if url.scheme or url.netloc or link.startswith('//'): continue
+              target = root.parent / unquote(url.path) if url.path else root
+              assert target.is_file(), f'missing local link: {link}'
+              if url.fragment and target == root: assert url.fragment in check.ids, f'missing anchor: {link}'
+          print(f'HTML parsed; {len(check.links)} links and assets checked')
+          PY
